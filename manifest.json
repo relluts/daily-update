@@ -1,0 +1,8 @@
+{
+  "name": "Project Execution Update",
+  "short_name": "Daily Update",
+  "id": "/daily-update/",
+  "start_url": "/daily-update/",
+  "scope": "/daily-update/",
+  "display": "standalone"
+}
