@@ -11,6 +11,7 @@
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
   <script src="https://unpkg.com/lucide@0.460.0/dist/umd/lucide.min.js"></script>
   <script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/docx@8.5.0/build/index.umd.js"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
@@ -1784,157 +1785,204 @@
         showToast('Loaded example template data');
       });
 
-      // Client-side .DOCX Generator (Editable Word Template with Nooter Logo)
-      function xmlEsc(str) {
-        return String(str || '')
-          .replace(/&/g, '&amp;')
-          .replace(/</g, '&lt;')
-          .replace(/>/g, '&gt;')
-          .replace(/"/g, '&quot;')
-          .replace(/'/g, '&apos;');
-      }
-
-      function getLogoBase64() {
+      // Client-side .DOCX Generator using docx@8.5.0 (100% Microsoft Word Windows compatible)
+      function getLogoUint8Array() {
         const img = document.querySelector('#print-area img');
         if (img && img.src && img.src.startsWith('data:image/')) {
-          return img.src.split(',')[1];
+          const b64 = img.src.split(',')[1];
+          const bin = atob(b64);
+          const bytes = new Uint8Array(bin.length);
+          for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+          return bytes;
         }
         return null;
       }
 
-      function docxPara(text, opts) {
-        opts = opts || {};
-        const indent = opts.indent ? `<w:ind w:left="${opts.indent}" w:hanging="${opts.hanging || 0}"/>` : '';
-        const align = opts.center ? '<w:jc w:val="center"/>' : '';
-        const spaceAfter = opts.spaceAfter !== undefined ? opts.spaceAfter : 80;
-        const spaceBefore = opts.spaceBefore !== undefined ? opts.spaceBefore : 0;
-        const bold = opts.bold ? '<w:b/>' : '';
-        const underline = opts.underline ? '<w:u w:val="single"/>' : '';
-        const sz = opts.size ? `<w:sz w:val="${opts.size}"/><w:szCs w:val="${opts.size}"/>` : '<w:sz w:val="22"/><w:szCs w:val="22"/>';
-        const font = '<w:rFonts w:ascii="Times New Roman" w:hAnsi="Times New Roman" w:cs="Times New Roman"/>';
-        return `<w:p><w:pPr><w:spacing w:before="${spaceBefore}" w:after="${spaceAfter}"/>${indent}${align}</w:pPr><w:r><w:rPr>${font}${bold}${underline}${sz}</w:rPr><w:t xml:space="preserve">${xmlEsc(text)}</w:t></w:r></w:p>`;
-      }
-
       async function generateDocxBlob() {
-        if (typeof JSZip === 'undefined') {
-          throw new Error('JSZip not loaded');
+        if (typeof window.docx === 'undefined') {
+          throw new Error('Word library still loading — please try again in a second');
         }
-        const zip = new JSZip();
+        const {
+          Document, Packer, Paragraph, TextRun, ImageRun,
+          Table, TableRow, TableCell, WidthType, BorderStyle, AlignmentType
+        } = window.docx;
+
         const nextShift = state.shift === 'Day Shift' ? 'Night Shift' : 'Day Shift';
-        const logoB64 = getLogoBase64();
-
-        const contentTypes = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
-  <Default Extension="rels" ContentType="application/vnd.openxmlformats-officedocument.relationships+xml"/>
-  <Default Extension="xml" ContentType="application/xml"/>
-  <Default Extension="png" ContentType="image/png"/>
-  <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
-</Types>`;
-
-        const rels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
-</Relationships>`;
-
-        const docRels = logoB64
-          ? `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-  <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="media/logo.png"/>
-</Relationships>`
-          : `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"></Relationships>`;
-
+        const logoBytes = getLogoUint8Array();
         const prevImgEl = document.getElementById('preview-logo-img');
         const natW = (prevImgEl && prevImgEl.naturalWidth) ? prevImgEl.naturalWidth : 207;
         const natH = (prevImgEl && prevImgEl.naturalHeight) ? prevImgEl.naturalHeight : 114;
-        const maxW_emu = 1645920; // 1.8 in
-        const maxH_emu = 685800;  // 0.75 in
-        let cx = maxW_emu;
-        let cy = Math.round(cx * (natH / natW));
-        if (cy > maxH_emu) {
-          cy = maxH_emu;
-          cx = Math.round(cy * (natW / natH));
+
+        // Fit logo cleanly within 150px x 65px preserving exact aspect ratio
+        let imgW = 150;
+        let imgH = Math.round(imgW * (natH / natW));
+        if (imgH > 65) {
+          imgH = 65;
+          imgW = Math.round(imgH * (natW / natH));
         }
-        const logoPara = logoB64 ? `<w:p><w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0" xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"><wp:extent cx="${cx}" cy="${cy}"/><wp:docPr id="1" name="Nooter Logo"/><wp:cNvGraphicFramePr><a:graphicFrameLocks xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" noChangeAspect="1"/></wp:cNvGraphicFramePr><a:graphic xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main"><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:pic xmlns:pic="http://schemas.openxmlformats.org/drawingml/2006/picture"><pic:nvPicPr><pic:cNvPr id="0" name="logo.png"/><pic:cNvPicPr/></pic:nvPicPr><pic:blipFill><a:blip r:embed="rId1" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill><pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="1828800" cy="402336"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr></pic:pic></a:graphicData></a:graphic></wp:inline></w:drawing></w:r></w:p>` : docxPara('NOOTER', { bold: true, size: 28 });
 
-        const headerTable = `
-<w:tbl>
-  <w:tblPr>
-    <w:tblW w:w="10080" w:type="dxa"/>
-    <w:tblBorders>
-      <w:top w:val="none"/><w:left w:val="none"/><w:bottom w:val="none"/><w:right w:val="none"/><w:insideH w:val="none"/><w:insideV w:val="none"/>
-    </w:tblBorders>
-  </w:tblPr>
-  <w:tblGrid><w:gridCol w:w="3000"/><w:gridCol w:w="7080"/></w:tblGrid>
-  <w:tr>
-    <w:tc><w:tcPr><w:tcW w:w="3000" w:type="dxa"/></w:tcPr>${logoPara}</w:tc>
-    <w:tc><w:tcPr><w:tcW w:w="7080" w:type="dxa"/></w:tcPr>
-      ${docxPara('Project Execution Update', { bold: true, center: true, size: 30, spaceAfter: 40 })}
-      ${docxPara(formatShortDash(state.date) + ' ' + state.project, { bold: true, center: true, size: 28, spaceAfter: 120 })}
-    </w:tc>
-  </w:tr>
-</w:tbl>`;
+        const noBorder = { style: BorderStyle.NONE, size: 0, color: 'FFFFFF' };
+        const cellNoBorders = { top: noBorder, bottom: noBorder, left: noBorder, right: noBorder };
+        const headerBottomBorder = { style: BorderStyle.SINGLE, size: 12, color: '0F172A' };
 
-        const bodyParts = [headerTable];
+        const logoCellChildren = logoBytes
+          ? [new Paragraph({
+              children: [new ImageRun({ data: logoBytes, transformation: { width: imgW, height: imgH } })]
+            })]
+          : [new Paragraph({
+              children: [new TextRun({ text: getActiveCompanyName(), bold: true, size: 28, font: 'Calibri' })]
+            })];
+
+        const headerTable = new Table({
+          width: { size: 100, type: WidthType.PERCENTAGE },
+          borders: {
+            top: noBorder,
+            left: noBorder,
+            right: noBorder,
+            insideH: noBorder,
+            insideV: noBorder,
+            bottom: headerBottomBorder
+          },
+          rows: [
+            new TableRow({
+              children: [
+                new TableCell({
+                  width: { size: 25, type: WidthType.PERCENTAGE },
+                  borders: cellNoBorders,
+                  margins: { bottom: 140 },
+                  children: logoCellChildren
+                }),
+                new TableCell({
+                  width: { size: 50, type: WidthType.PERCENTAGE },
+                  borders: cellNoBorders,
+                  margins: { bottom: 140 },
+                  children: [
+                    new Paragraph({
+                      alignment: AlignmentType.CENTER,
+                      spacing: { after: 40 },
+                      children: [new TextRun({ text: 'Project Execution Update', bold: true, size: 32, font: 'Calibri', color: '0F172A' })]
+                    }),
+                    new Paragraph({
+                      alignment: AlignmentType.CENTER,
+                      spacing: { after: 0 },
+                      children: [new TextRun({ text: `${formatShortDash(state.date)}  •  ${state.project}`, bold: true, size: 24, font: 'Calibri', color: '334155' })]
+                    })
+                  ]
+                }),
+                new TableCell({
+                  width: { size: 25, type: WidthType.PERCENTAGE },
+                  borders: cellNoBorders,
+                  margins: { bottom: 140 },
+                  children: [new Paragraph({ children: [] })]
+                })
+              ]
+            })
+          ]
+        });
+
+        function sectionHeading(title) {
+          return new Paragraph({
+            spacing: { before: 240, after: 100 },
+            border: {
+              bottom: { style: BorderStyle.SINGLE, size: 6, color: 'CBD5E1' }
+            },
+            children: [
+              new TextRun({
+                text: title.toUpperCase(),
+                bold: true,
+                size: 23,
+                font: 'Calibri',
+                color: '0F172A'
+              })
+            ]
+          });
+        }
+
+        function subHeading(title) {
+          return new Paragraph({
+            spacing: { before: 120, after: 60 },
+            indent: { left: 240 },
+            children: [
+              new TextRun({
+                text: title,
+                bold: true,
+                underline: {},
+                size: 22,
+                font: 'Calibri',
+                color: '1E293B'
+              })
+            ]
+          });
+        }
+
+        function bulletItem(text, nested) {
+          return new Paragraph({
+            bullet: { level: nested ? 1 : 0 },
+            spacing: { after: 60 },
+            children: [
+              new TextRun({
+                text: text,
+                size: 21,
+                font: 'Calibri',
+                color: '1E293B'
+              })
+            ]
+          });
+        }
+
+        const children = [headerTable];
 
         // 1. Safety / Environmental
-        bodyParts.push(docxPara('Safety / Environmental', { bold: true, underline: true, spaceBefore: 180, spaceAfter: 80 }));
+        children.push(sectionHeading('Safety / Environmental'));
         const safetyItems = state.safety.length ? state.safety.map(x => x.text) : ['Safety topics: None reported'];
-        safetyItems.forEach(t => bodyParts.push(docxPara('•  ' + t, { indent: 720, hanging: 360, spaceAfter: 60 })));
+        safetyItems.forEach(t => children.push(bulletItem(t, false)));
 
         // 2. Accomplishments
-        bodyParts.push(docxPara(`Accomplishments — ${state.shift} (${formatSlash(state.date)})`, { bold: true, underline: true, spaceBefore: 200, spaceAfter: 80 }));
+        children.push(sectionHeading(`Accomplishments — ${state.shift} (${formatSlash(state.date)})`));
         state.workstreams.forEach(ws => {
-          bodyParts.push(docxPara(ws.name, { bold: true, underline: true, indent: 360, spaceBefore: 80, spaceAfter: 60 }));
+          children.push(subHeading(ws.name));
           const items = state.accomplishments[ws.id] || [];
           if (items.length) {
-            items.forEach(x => bodyParts.push(docxPara('•  ' + x.text, { indent: 1080, hanging: 360, spaceAfter: 50 })));
+            items.forEach(x => children.push(bulletItem(x.text, true)));
           } else {
-            bodyParts.push(docxPara('•  No items logged', { indent: 1080, hanging: 360, spaceAfter: 50 }));
+            children.push(bulletItem('No items logged', true));
           }
         });
 
         // 3. Execution Issues
-        bodyParts.push(docxPara('Execution Issues', { bold: true, underline: true, spaceBefore: 200, spaceAfter: 80 }));
+        children.push(sectionHeading('Execution Issues'));
         if (state.issues.length) {
-          state.issues.forEach(x => bodyParts.push(docxPara('•  ' + x.text, { indent: 720, hanging: 360, spaceAfter: 60 })));
+          state.issues.forEach(x => children.push(bulletItem(x.text, false)));
         } else {
-          bodyParts.push(docxPara('•  No execution issues', { indent: 720, hanging: 360, spaceAfter: 60 }));
+          children.push(bulletItem('No execution issues', false));
         }
 
         // 4. Goals for Next Shift
-        bodyParts.push(docxPara(`Goals for ${nextShift} (${formatFullDash(state.date)})`, { bold: true, underline: true, spaceBefore: 200, spaceAfter: 80 }));
+        children.push(sectionHeading(`Goals for ${nextShift} (${formatFullDash(state.date)})`));
         state.workstreams.forEach(ws => {
-          bodyParts.push(docxPara(ws.name, { bold: true, underline: true, indent: 360, spaceBefore: 80, spaceAfter: 60 }));
+          children.push(subHeading(ws.name));
           const items = state.goals[ws.id] || [];
           if (items.length) {
-            items.forEach(x => bodyParts.push(docxPara('•  ' + x.text, { indent: 1080, hanging: 360, spaceAfter: 50 })));
+            items.forEach(x => children.push(bulletItem(x.text, true)));
           } else {
-            bodyParts.push(docxPara('•  No goals logged', { indent: 1080, hanging: 360, spaceAfter: 50 }));
+            children.push(bulletItem('No goals logged', true));
           }
         });
 
-        const docXml = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">
-  <w:body>
-    ${bodyParts.join('')}
-    <w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="864" w:right="936" w:bottom="864" w:left="936"/></w:sectPr>
-  </w:body>
-</w:document>`;
-
-        zip.file('[Content_Types].xml', contentTypes);
-        zip.folder('_rels').file('.rels', rels);
-        const word = zip.folder('word');
-        word.file('document.xml', docXml);
-        word.folder('_rels').file('document.xml.rels', docRels);
-        if (logoB64) {
-          word.folder('media').file('logo.png', logoB64, { base64: true });
-        }
-
-        return await zip.generateAsync({
-          type: 'blob',
-          mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+        const doc = new Document({
+          sections: [
+            {
+              properties: {
+                page: {
+                  margin: { top: 864, right: 936, bottom: 864, left: 936 }
+                }
+              },
+              children: children
+            }
+          ]
         });
+
+        return await Packer.toBlob(doc);
       }
 
       function getDocxFilename() {
