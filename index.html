@@ -902,8 +902,8 @@
           {
             key: 'goals',
             badge: 'Section 4 of 4',
-            title: `Goals for ${nextShift}`,
-            prompt: `What are the goals for ${nextShift} on ${ws ? ws.name : 'this workstream'}?`,
+            title: 'Goals for Next Shift',
+            prompt: `What are the goals for the next shift on ${ws ? ws.name : 'this workstream'}?`,
             chips: ['Torque and verify', 'Demo and prep for install', 'Prep for install', 'Continue fabrication install']
           }
         ];
@@ -1206,7 +1206,7 @@
         goalsWrapper.innerHTML = `
           <div class="flex items-center justify-between">
             <div>
-              <h3 class="text-sm font-bold text-slate-900">Goals for ${nextShift}. ${formatFullDash(state.date)}</h3>
+              <h3 class="text-sm font-bold text-slate-900">Goals for Next Shift (${formatFullDash(state.date)})</h3>
               <p class="text-xs text-slate-500">Handoff priorities for the incoming crew</p>
             </div>
             <button type="button" class="btn-add-ws-goals text-xs font-semibold text-blue-600 hover:underline">+ Add Workstream</button>
@@ -1344,7 +1344,7 @@
           }
         });
         html += `<div class="section-block">
-          <div class="section-heading">Goals for ${nextShift} (${formatFullDash(state.date)})</div>
+          <div class="section-heading">Goals for Next Shift (${formatFullDash(state.date)})</div>
           <div class="section-content">${goalsInner}</div>
         </div>`;
 
@@ -1379,7 +1379,7 @@
         if (state.issues.length) state.issues.forEach(x => lines.push(`  • ${x.text}`));
         else lines.push(`  • No execution issues`);
         lines.push(``);
-        lines.push(`Goals for ${nextShift}. ${formatFullDash(state.date)}`);
+        lines.push(`Goals for Next Shift (${formatFullDash(state.date)})`);
         state.workstreams.forEach(ws => {
           lines.push(`  ${ws.name}`);
           const items = state.goals[ws.id] || [];
@@ -1961,7 +1961,7 @@
         }
 
         // 4. Goals for Next Shift
-        children.push(sectionHeading(`Goals for ${nextShift} (${formatFullDash(state.date)})`));
+        children.push(sectionHeading(`Goals for Next Shift (${formatFullDash(state.date)})`));
         state.workstreams.forEach(ws => {
           children.push(subHeading(ws.name));
           const items = state.goals[ws.id] || [];
